@@ -3,6 +3,9 @@
 The files without measures (FUR000, internal error) are left out of the aggregates
 and listed apart, so that no file disappears from the report without a trace. The
 whole count of diagnostics is kept for the exit code, which is the one of ``check``.
+
+The contract patterns that name no module are kept too: FUR402 cannot report a
+violation for them, so the figures of the contracts may be too low.
 """
 
 import platform
@@ -20,6 +23,7 @@ from furryp.core.paths import display_path
 from furryp.core.registry import Registry
 from furryp.report.categories import Category, build_categories
 from furryp.report.files import AnalysisError, FailedFile, FileSummary
+from furryp.rules.contracts import MissingModule
 from furryp.rules.suppression import UNUSED_FOQA
 
 TIME_PRECISION = "seconds"
@@ -77,6 +81,7 @@ class ReportModel:
     errors: tuple[AnalysisError, ...]
     configuration: str
     total_violations: int
+    missing_modules: tuple[MissingModule, ...] = ()
 
 
 def _header(configuration: Configuration, active: frozenset[str], timing: Timing) -> Header:
@@ -139,8 +144,12 @@ def build_report(
     failures: Sequence[FileFailure],
     cwd: Path,
     timing: Timing,
+    missing: Sequence[MissingModule] = (),
 ) -> ReportModel:
-    """Return the model of the report; same input, same model (§12.2)."""
+    """Return the model of the report; same input, same model (§12.2).
+
+    ``missing`` holds the contract patterns that name no module, in the order of their warnings.
+    """
     files = [item for item in results if isinstance(item, FileSummary)]
     failed = [item for item in results if isinstance(item, FailedFile)]
     settings = configuration.settings
@@ -153,4 +162,5 @@ def build_report(
         _analysis_errors(failed, failures, cwd),
         settings_json(settings),
         summary.violations + sum(item.violations for item in failed),
+        tuple(missing),
     )

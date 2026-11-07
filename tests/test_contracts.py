@@ -96,14 +96,21 @@ class ModuleNameTest(unittest.TestCase):
     def test_the_init_of_a_source_root_has_no_name(self) -> None:
         self.assertIsNone(module_name(PurePosixPath("__init__.py")))
 
-    def test_first_source_root_that_holds_the_file(self) -> None:
+    def test_the_deepest_source_root_names_the_file(self) -> None:
         root = Path("/project").resolve()
-        project = ProjectContext(root, (root / "src", root))
-        src = project.module_of(root / "src" / "app" / "m.py")
-        other = project.module_of(root / "lib" / "m.py")
-        assert src is not None and other is not None
-        self.assertEqual(src.name, "app.m")
-        self.assertEqual(other.name, "lib.m")
+        for roots in ((root / "src", root), (root, root / "src")):
+            with self.subTest(roots=roots):
+                project = ProjectContext(root, roots)
+                src = project.module_of(root / "src" / "app" / "m.py")
+                other = project.module_of(root / "lib" / "m.py")
+                assert src is not None and other is not None
+                self.assertEqual(src.name, "app.m")
+                self.assertEqual(other.name, "lib.m")
+
+    def test_a_source_root_itself_has_no_name(self) -> None:
+        root = Path("/project").resolve()
+        project = ProjectContext(root, (root, root / "src"))
+        self.assertIsNone(project.module_of(root / "src"))
 
     def test_a_file_outside_of_the_source_roots(self) -> None:
         root = Path("/project").resolve()
@@ -684,8 +691,16 @@ class SourceRootsTest(unittest.TestCase):
             text, FORBIDDEN, name="src/app/domain/m.py", source_roots=["src"]
         )
         self.assertEqual(len(found), 1)
-        found = breaches(text, FORBIDDEN, name="src/app/domain/m.py")
+        found = breaches(
+            text, FORBIDDEN, name="src/app/domain/m.py", source_roots=["."]
+        )
         self.assertEqual(found, [])
+
+    def test_a_src_layout_needs_no_setting_like_ruff(self) -> None:
+        """ruff 0.17.3: ``src = [".", "src"]`` by default."""
+        text = "from app.infra import x\n"
+        found = breaches(text, FORBIDDEN, name="src/app/domain/m.py")
+        self.assertEqual(len(found), 1)
 
     def test_a_file_outside_of_the_source_roots_is_not_checked(self) -> None:
         text = "from app.infra import x\n"
@@ -800,7 +815,7 @@ class ContractValidationTest(TempDirTestCase):
     def test_options_of_the_rule(self) -> None:
         settings = make_settings({"rules": {"layer-violation": {}}})
         options = settings.rules["layer-violation"]
-        self.assertEqual(options.source_roots, (".",))
+        self.assertEqual(options.source_roots, (".", "src"))
         self.assertTrue(options.include_type_checking)
         self.assertEqual(options.contracts, ())
 

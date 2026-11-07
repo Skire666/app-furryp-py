@@ -64,6 +64,7 @@ Ces écarts sont voulus ; sur tout le reste, ruff fait référence.
 - **`--statistics`** : à compte égal, tri par code ; ruff suit un ordre interne qui n'est pas celui des codes.
 - **FUR401** : une classe imbriquée est mesurée à part, alors que C901 la compte dans la fonction qui la contient ; les méthodes d'une classe sont comptées à toute profondeur de ses blocs, alors que PLR0904 s'arrête au corps direct. Aucun code ne passe sous silence, et FUR404 emploie la même définition.
 - **FUR402, contrats `forbidden`** : le premier motif dans l'ordre écrit est cité. TID251 ne suit pas cet ordre (`["app.infra", "app"]` et l'ordre inverse citent `app`).
+- **FUR402, motif introuvable** : un motif de `source`, de `layers` ou de `modules` qui ne nomme aucun module du disque donne un avertissement, alors que TID251 ne contrôle pas ses motifs. import-linter 2.16 va plus loin et refuse le contrat (`Module 'views' does not exist.`). Sans cet avertissement, un `source-roots` faux rendrait la règle muette.
 - **`foqa`** : un nom de règle existante se lit comme un code (§4.5) ; `--add-foqa` écrit le format compact (§6.1) et son avertissement une seule fois, là où `--add-noqa` l'écrit deux fois en relisant le fichier ; une directive qui nomme FUR001 ne la supprime pas, alors que ruff accepte `# noqa: RUF100` ; un fichier qui ne se tokenise pas ne donne aucun avertissement, faute de tokens.
 - **`--add-foqa` sur un fichier sans aucune fin de ligne** : `\n` sur toutes les plateformes, là où ruff écrit celle du système.
 
@@ -156,6 +157,7 @@ Pour un usage direct en CI, comme ruff :
 - **Chemin passé en argument inexistant, ou fichier illisible** : diagnostic FUR000 `Failed to read file: …` en `{path}:1:1`, donc code 1 (comme `E902` chez ruff). Une faute de frappe dans un chemin de CI ne donne pas un faux succès.
 - **Dossier impossible à lister** (droits insuffisants), passé en argument ou rencontré pendant le parcours : `warning: Encountered error: {path}: {raison}` sur stderr, l'analyse continue, et le code de sortie n'en dépend pas. `{raison}` est le message du système.
 - **Aucun fichier Python trouvé** (ni chemin inexistant, ni dossier illisible) : `warning: No Python files found under the given path(s)` sur stderr, puis `All checks passed!` (rien avec `--statistics`, §5.4), code 0.
+- **Motif de contrat qui ne nomme aucun module** (FUR402, §11) : un avertissement sur stderr avant l'analyse, et le code de sortie n'en dépend pas. Un contrat qui ne vise rien ne signale rien : en CI, c'est stderr qui le montre.
 
 ### 4.5 Sélection des règles
 
@@ -393,7 +395,7 @@ Les seuils sont à adapter au projet.
     "halstead-function": { "metric": "volume", "max": 1200 },
     "cognitive-complexity": { "max": 16 },
     "too-complex-class": { "max-class-complexity": 80 },
-    "layer-violation": { "source-roots": ["."], "include-type-checking": true, "contracts": [] },
+    "layer-violation": { "source-roots": [".", "src"], "include-type-checking": true, "contracts": [] },
     "demeter-chain": { "max-depth": 3, "ignore-roots": ["self", "cls"], "ignore-imported-modules": true, "count-calls": false },
     "too-many-instance-attributes": { "max-instance-attributes": 20 }
   },
@@ -711,7 +713,8 @@ Une classe est trop complexe quand les complexités de ses méthodes dépassent 
 
 ### FUR402 · layer-violation
 
-- **Nom de module d'un fichier** : chemin relatif à la première racine de `source-roots` qui le contient, sans `.py`, en notation pointée ; `pkg/__init__.py` → `pkg`. Fichier hors racines, ou `__init__.py` d'une racine : règle non appliquée.
+- **Nom de module d'un fichier** : chemin relatif à la racine de `source-roots` la plus profonde qui le contient, sans `.py`, en notation pointée ; `pkg/__init__.py` → `pkg`. L'ordre des racines ne compte pas : avec `[".", "src"]`, `src/app/m.py` → `app.m`. Les racines sont relatives à la racine du projet (§8.1), et une racine absente du disque ne contient rien. Fichier hors racines, ou `__init__.py` d'une racine : règle non appliquée.
+- **Bonne racine** : le dossier qui contient le premier nom des imports du code. Pour `import furryp.cli`, c'est le dossier qui contient `furryp/`, jamais `furryp/` lui-même : avec `["furryp"]`, `furryp/cli/app.py` → `cli.app`, et un contrat sur `furryp.cli` ne vise plus rien.
 - **Imports considérés** : tous les `Import` / `ImportFrom` du fichier, à toute profondeur, imports directs seulement. Les imports relatifs sont résolus depuis le paquet du module ; un import relatif qui remonte au-dessus du premier niveau est ignoré, comme pour TID251 de ruff. Si `include-type-checking = false`, ceux du corps des blocs `TYPE_CHECKING` (test du §10.5) sont ignorés, mais pas ceux de leur `else`, qui est du code exécuté.
 - **Cibles**, comme TID251 : `import a.b` nomme `a.b`. `from X import y` nomme `X`, puis `X.y` ; `from X import *` nomme `X`. Un motif qui correspond à `X` n'est pas retesté sur `X.y` : `from app.infra import a, b` ne viole un contrat qu'une fois.
 - **Correspondance de module** : un motif `a.b` correspond à `a.b` et `a.b.*` (frontière de segment : pas à `a.bc`). `*` remplace exactement un segment.
@@ -720,13 +723,14 @@ Une classe est trop complexe quand les complexités de ses méthodes dépassent 
   - `layers` : `{"type": "layers", "name": "...", "layers": ["app.api", ["app.service", "app.jobs"], "app.domain"]}` → du plus haut au plus bas. Un module d'une couche n'importe **jamais** une couche plus haute ; une sous-liste = même niveau, sans contrainte entre ses éléments ; les modules hors couches sont libres. Le niveau d'un module est celui de son motif le plus spécifique (le plus de segments, puis le moins de `*`), le plus haut à égalité. Les couches ne sont pas strictes : un module peut importer toutes celles du dessous. Une dépendance précise à interdire, comme la view d'un MVP qui n'importe jamais le model, s'écrit avec `forbidden`.
   - `independence` : `{"type": "independence", "name": "...", "modules": ["app.billing", "app.shipping"]}` → aucun de ces modules n'importe un autre. Avec `*`, chaque module concret compte à part : `app.*` interdit à `app.billing` d'importer `app.shipping`, pas `app.billing.a` d'importer `app.billing.b`.
 - **Portée** : la règle couvre les cas évidents, c'est-à-dire ce qu'un import dit directement, quelle que soit sa forme. Une dépendance indirecte, un nom réexporté par un paquet ou `importlib` ne sont pas suivis : ce sont des choix que le développeur assume.
-- **Validation** (§8.3), comme `banned-api` de ruff : type inconnu, clé manquante ou clé inconnue → code 2 (`missing key "name"`) ; un motif n'est pas contrôlé (`a..b` ne correspond simplement à rien).
+- **Validation** (§8.3), comme `banned-api` de ruff : type inconnu, clé manquante ou clé inconnue → code 2 (`missing key "name"`) ; la forme d'un motif n'est pas contrôlée (`a..b` ne correspond simplement à rien).
+- **Motif introuvable** (écart avec TID251, §2.3) : si la règle est sélectionnée (§4.5, avant `per-file-ignores`), chaque motif de `source` (`forbidden`), de `layers` et de `modules` (`independence`) doit nommer exactement au moins un paquet (dossier) ou module (`.py`) du disque, nommé comme le serait un fichier ; `*` y remplace un segment. Sinon, avant l'analyse, sur stderr : ``warning: Contract `{contract}` (layer-violation): `{pattern}` matches no module under source-roots {roots}``, où `{roots}` est la liste écrite (ou par défaut) en JSON. Un avertissement par motif distinct d'un contrat, dans l'ordre écrit ; code de sortie inchangé (§4.4). Avec `--report-html`, les mêmes avertissements vont aussi dans un bandeau du rapport (§12.3). La recherche se fait sur le disque, pas parmi les fichiers analysés : `furryp check un_fichier.py` donne les mêmes avertissements. Les noms se comparent exactement, casse comprise, comme Python les importe. Les motifs de `forbidden` ne sont pas contrôlés : ils peuvent nommer une bibliothèque (`tkinter`) ou un membre (`app.models.User`).
 - **Position**, comme TID251 : span de l'instruction pour une cible `X` de `from X import y`, du nom importé sinon (`X.y`, ou `import a.b`) ; une instruction repliée est soulignée en entier. **Message** : ``Import of `{target}` breaks contract `{contract}`: `{source}` must not import `{forbidden}` ``, où `{source}` et `{forbidden}` sont les modules concrets désignés par les motifs (`*` remplacé). Un diagnostic par contrat rompu.
 - **Aide**, selon le type de contrat :
   - `layers` : `A layer only imports the layers below it; consider inverting this dependency` ;
   - `forbidden` : `This dependency is forbidden; consider moving the shared code or inverting it` ;
   - `independence` : `These modules must stay independent; consider moving the shared code to a common module`.
-- **Options** : `source-roots = ["."]`, `include-type-checking = true`, `contracts = []` (règle inactive sans contrat).
+- **Options** : `source-roots = [".", "src"]` (le défaut de `src` dans ruff 0.17.3 : un paquet à la racine du projet et un dossier `src/` marchent sans réglage), `include-type-checking = true`, `contracts = []` (règle inactive sans contrat).
 
 ### FUR403 · demeter-chain
 
@@ -774,7 +778,7 @@ Une classe a trop d'attributs quand elle affecte plus de `max-instance-attribute
 
 ### 12.3 Contenu
 
-1. **En-tête** : `report.title`, date et heure ISO locales, version de furryp, version de Python, racine du projet, fichier de configuration, nombre de règles actives (sélection du projet, `FUR000` compris, sans déduire `per-file-ignores`), durée de l'analyse. Si un fichier n'a pas pu être analysé, un **bandeau d'avertissement** suit l'en-tête et renvoie vers les erreurs d'analyse.
+1. **En-tête** : `report.title`, date et heure ISO locales, version de furryp, version de Python, racine du projet, fichier de configuration, nombre de règles actives (sélection du projet, `FUR000` compris, sans déduire `per-file-ignores`), durée de l'analyse. Si un fichier n'a pas pu être analysé, un **bandeau d'avertissement** suit l'en-tête et renvoie vers les erreurs d'analyse. Si un motif de contrat ne nomme aucun module (FUR402, §11), un second bandeau suit : il compte ces motifs, rappelle que les chiffres des contrats de Design peuvent être trop bas, et liste chacun avec son contrat et `source-roots`, comme l'avertissement de stderr et dans le même ordre.
 2. **Synthèse** (cartes) : fichiers analysés, fichiers en erreur, lignes, lignes de code, fonctions, classes, violations (celles des fichiers analysés, FUR001 comprise), densité (violations pour 1000 lignes de code), violations supprimées par `foqa`, directives `foqa` inutiles (FUR001), corrections disponibles, et **note A à E par catégorie**.
 3. **Une section par catégorie** (Size, Complexity, Halstead, Design), chacune avec :
    - la note A–E et la part des fichiers en violation ;

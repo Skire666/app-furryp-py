@@ -17,55 +17,55 @@
     },
     "too-many-instance-attributes": { "max-instance-attributes": 20 },
     "layer-violation": {
-      "source-roots": ["__src__"],
+      "source-roots": ["."],
       "include-type-checking": true,
       "contracts": [
         {
           "type": "forbidden",
           "name": "view-imports",
-          "source": ["views"],
+          "source": ["__src__.views"],
           "forbidden": ["presenters", "services", "repositories", "models"]
         },
         {
           "type": "forbidden",
           "name": "view-model-imports",
-          "source": ["view_models"],
+          "source": ["__src__.view_models"],
           "forbidden": ["views", "presenters", "services", "repositories", "models"]
         },
         {
           "type": "forbidden",
           "name": "presenter-imports",
-          "source": ["presenters"],
+          "source": ["__src__.presenters"],
           "forbidden": ["views", "repositories", "tkinter"]
         },
         {
           "type": "forbidden",
           "name": "service-imports",
-          "source": ["services"],
+          "source": ["__src__.services"],
           "forbidden": ["views", "view_models", "presenters", "tkinter"]
         },
         {
           "type": "forbidden",
           "name": "repository-imports",
-          "source": ["repositories"],
+          "source": ["__src__.repositories"],
           "forbidden": ["views", "view_models", "presenters", "services", "tkinter"]
         },
         {
           "type": "forbidden",
           "name": "model-imports",
-          "source": ["models"],
+          "source": ["__src__.models"],
           "forbidden": ["views", "view_models", "presenters", "services", "repositories", "tkinter"]
         },
         {
           "type": "forbidden",
           "name": "interface-imports",
-          "source": ["interfaces"],
+          "source": ["__src__.interfaces"],
           "forbidden": ["views", "view_models", "presenters", "services", "repositories"]
         },
         {
           "type": "forbidden",
           "name": "shared-imports",
-          "source": ["shared"],
+          "source": ["__src__.shared"],
           "forbidden": ["views", "view_models", "presenters", "services", "repositories", "models"]
         }
       ]

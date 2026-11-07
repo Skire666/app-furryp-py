@@ -17,6 +17,7 @@ from furryp.report.render import (
     render_report,
     write_report,
 )
+from furryp.rules.contracts import MissingModule
 from tests.report_support import (
     ROOT,
     SECTION_TITLES,
@@ -214,6 +215,44 @@ class BannerTest(unittest.TestCase):
         self.assertIn("No analysis error.", text)
 
 
+class ContractBannerTest(unittest.TestCase):
+    """The patterns that name no module, as on stderr (SPEC FUR402)."""
+
+    MISSING = (
+        MissingModule("view-imports", "views", '["."]'),
+        MissingModule("stack", "app.jobs", '["."]'),
+    )
+
+    def test_each_pattern_is_listed_before_the_summary(self) -> None:
+        text = render_report(model_of([summary()], missing=self.MISSING))
+        self.assertIn("contract patterns that match no module: 2.", text)
+        self.assertIn(
+            "<li>Contract <code>view-imports</code>: <code>views</code> matches no"
+            " module under source-roots <code>[&quot;.&quot;]</code></li>",
+            text,
+        )
+        self.assertLess(text.index("view-imports"), text.index("stack"))
+        self.assertLess(text.index('role="alert"'), text.index('id="summary"'))
+
+    def test_after_the_banner_of_the_files_not_analyzed(self) -> None:
+        text = render_report(model_of([failed()], missing=self.MISSING))
+        self.assertEqual(text.count('role="alert"'), 2)
+        self.assertLess(
+            text.index("files not analyzed"), text.index("contract patterns")
+        )
+
+    def test_the_names_are_escaped(self) -> None:
+        missing = (MissingModule("<b>", "<i>", '["<u>"]'),)
+        text = render_report(model_of([summary()], missing=missing))
+        self.assertIn("<code>&lt;b&gt;</code>", text)
+        self.assertIn("<code>&lt;i&gt;</code>", text)
+        self.assertIn("<code>[&quot;&lt;u&gt;&quot;]</code>", text)
+
+    def test_none_no_banner(self) -> None:
+        text = render_report(model_of([summary()]))
+        self.assertNotIn("contract patterns", text)
+
+
 class EmptyTablesTest(unittest.TestCase):
     def test_a_clean_file_gives_empty_worst_tables(self) -> None:
         text = render_report(model_of([summary()]))
@@ -258,6 +297,8 @@ class TemplatesTest(unittest.TestCase):
             render_report(model_of([summary()], {"select": ["FUR4"]}))
             failure = FileFailure(ROOT / "x.py", "ValueError: boom")
             render_report(model_of([summary()], failures=[failure]))
+            missing = [MissingModule("c", "views", '["."]')]
+            render_report(model_of([summary()], missing=missing))
         files = {path.name for path in TEMPLATES.iterdir()}
         self.assertEqual(set(used), files)
 

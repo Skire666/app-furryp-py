@@ -61,7 +61,7 @@ Pour vérifier :
 furryp --version
 ```
 
-La commande affiche `furryp 1.0.2`. Si `furryp` n'est pas reconnue après `uv tool install`, lancez `uv tool update-shell`, puis rouvrez le terminal.
+La commande affiche `furryp 1.0.3`. Si `furryp` n'est pas reconnue après `uv tool install`, lancez `uv tool update-shell`, puis rouvrez le terminal.
 
 Dans la suite, `furryp` désigne la commande installée. Sans installation, écrivez `uv run --project <chemin-vers-furryp> furryp` à la place.
 
@@ -246,7 +246,7 @@ Créez **`furryp.json` à côté du `pyproject.toml`** de votre projet. furryp r
 | `demeter-chain` | `ignore-roots` | `["self", "cls"]` | Racines dont le premier attribut ne compte pas : `self.repo.session.query()` vaut 2. |
 | `demeter-chain` | `ignore-imported-modules` | `true` | Ignore une chaîne qui part d'un `import x`, comme `os.path.join`. |
 | `demeter-chain` | `count-calls` | `false` | Si `true`, une chaîne continue à travers un appel : `a.b().c.d` vaut 3 au lieu de 2. |
-| `layer-violation` | `source-roots` | `["."]` | Racines du code, pour nommer les modules (7.4). |
+| `layer-violation` | `source-roots` | `[".", "src"]` | Racines du code, pour nommer les modules ; la plus profonde l'emporte (7.4). |
 | `layer-violation` | `include-type-checking` | `true` | Compte aussi les imports d'un bloc `if TYPE_CHECKING:`. |
 | `layer-violation` | `contracts` | `[]` | Contrats de couches (7.4). |
 
@@ -256,7 +256,30 @@ Les seuils sont à titre indicatif. Ajustez-les à votre projet.
 
 `layer-violation` vérifie que les imports respectent votre architecture. Elle ne fait rien tant que vous n'écrivez pas de contrat.
 
-**Commencez par `source-roots`.** Le nom d'un module est le chemin de son fichier relatif à la racine qui le contient. Avec `"source-roots": ["src"]`, `src/app/view.py` s'appelle `app.view`. Choisissez la racine qui donne les noms écrits dans vos imports : si le code écrit `from models.user import User`, le dossier qui contient `models/` est la racine. Un fichier hors des racines n'est pas contrôlé.
+**Les contrats parlent de modules, pas de chemins.** Le nom d'un module est le chemin de son fichier relatif à une racine de code (`source-roots`), en notation pointée : sous la racine `src`, `src/app/views/main.py` s'appelle `app.views.main`. Un fichier hors des racines n'est pas contrôlé.
+
+**Le plus souvent, n'écrivez pas `source-roots`.** La valeur par défaut, `[".", "src"]` comme dans ruff, convient aux deux organisations courantes. Quand un fichier est sous deux racines, la plus profonde lui donne son nom, quel que soit l'ordre.
+
+| Où est le code | Comment il s'importe | `source-roots` | Nom de `…/views/main.py` |
+|---|---|---|---|
+| `app/views/main.py` | `from app.views import main` | rien (défaut) | `app.views.main` |
+| `src/app/views/main.py` | `from app.views import main` | rien (défaut) | `app.views.main` |
+| `code/views/main.py` | `from views import main` | `["code"]` | `views.main` |
+| `src/app/views/main.py` | `from src.app.views import main` | `["."]` | `src.app.views.main` |
+
+Pour choisir, une seule règle : **la racine est le dossier qui contient le premier nom de vos imports**. Si le code écrit `from views.main import …`, c'est le dossier qui contient `views/`. Ce n'est jamais le dossier du paquet lui-même : un code qui s'importe `import furryp.cli` a pour racine `.`, pas `furryp`. Avec `["furryp"]`, `furryp/cli/app.py` s'appellerait `cli.app`, et un contrat sur `furryp.cli` ne viserait plus rien.
+
+**Un motif qui ne vise rien est signalé.** Chaque motif de `source`, de `layers` et de `modules` doit nommer un dossier ou un fichier `.py` présent sur le disque sous une racine, au nom exact (casse comprise). Sinon, furryp l'écrit sur stderr avant l'analyse :
+
+```text
+warning: Contract `view-imports` (layer-violation): `views` matches no module under source-roots ["."]
+```
+
+Trois causes possibles : la racine ne donne pas les noms de vos imports (voir le tableau), le motif contient une faute de frappe, ou le module n'existe pas encore. L'avertissement **ne change pas le code de sortie**, alors qu'un contrat qui ne vise rien ne signale aucune violation : en CI, lisez stderr. Le rapport HTML reprend les mêmes avertissements dans un bandeau en haut de page.
+
+Les motifs de `forbidden` ne sont pas vérifiés, car ils peuvent viser une bibliothèque (`tkinter`) ou un nom défini dans un module (`app.models.User`). Relisez-les avec soin.
+
+**Pour vous assurer qu'un contrat fonctionne**, ajoutez un import interdit dans un fichier, lancez `furryp check --select FUR402`, vérifiez que la violation apparaît, puis retirez l'import. `furryp check --show-settings` affiche les racines effectives.
 
 Trois types de contrats existent :
 
@@ -278,7 +301,6 @@ Exemple pour une architecture MVP. La vue ne connaît ni le modèle ni le prése
 {
   "rules": {
     "layer-violation": {
-      "source-roots": ["src"],
       "contracts": [
         {
           "type": "layers",
@@ -333,7 +355,6 @@ Si deux contrats visent le même import, il est signalé deux fois : évitez de 
     "cognitive-complexity": { "max": 12 },
     "demeter-chain": { "ignore-roots": ["self", "cls", "ctx"] },
     "layer-violation": {
-      "source-roots": ["src"],
       "contracts": [
         { "type": "forbidden", "name": "domain-without-infra", "source": ["app.domain"], "forbidden": ["app.infra"] }
       ]
@@ -425,6 +446,7 @@ C'est un seul fichier, sans script ni ressource externe : il s'ouvre hors ligne 
 - une **synthèse** : fichiers, lignes, fonctions, classes, violations, densité pour 1000 lignes de code, violations ignorées, directives inutiles, corrections disponibles, et une note par catégorie ;
 - une **section par catégorie** (Size, Complexity, Halstead, Design) : mesures, violations par règle et pires fichiers. Seuls les fichiers en violation y figurent, du pire au meilleur, et à égalité le plus long d'abord ;
 - les **fichiers non analysables**, annoncés par un bandeau en haut de page ;
+- les **motifs de contrat qui ne visent aucun module** (section 7.4), dans un second bandeau : pour eux, `layer-violation` ne peut rien signaler, et les chiffres des contrats de la section Design peuvent être trop bas ;
 - la **configuration effective**, en annexe.
 
 **La note** dépend de la part de fichiers ayant au moins une violation dans la catégorie :
@@ -450,6 +472,7 @@ La première commande fait échouer le job s'il reste une violation. La seconde 
 
 - Un chemin mal saisi produit `FUR000` et le code 1, pas un faux succès.
 - Un dossier sans aucun fichier Python donne un avertissement et le code 0, comme ruff : vérifiez les chemins de votre pipeline.
+- Un motif de contrat qui ne vise aucun module donne un avertissement et ne change pas le code : lisez stderr, ou le bandeau du rapport (section 7.4).
 
 Hook [pre-commit](https://pre-commit.com) local, avec furryp installé par `uv tool install`. Les exclusions de `furryp.json` s'appliquent aux fichiers que pre-commit passe en argument.
 
@@ -488,7 +511,8 @@ Pour travailler avec un assistant de code, des consignes à copier se trouvent d
 | Un `# foqa` semble sans effet | Code mal saisi, forme invalide, ou directive plus tôt dans le commentaire. Une forme invalide donne un avertissement sur stderr ; un code inconnu, non. |
 | `unused-foqa [FUR001]` après un refactoring | La violation gelée a disparu : `furryp check --fix`. |
 | `unused-foqa [FUR001]` ... `(non-enabled: ...)` | La directive cite une règle désactivée pour ce fichier. Réactivez la règle ou retirez le code. |
-| `layer-violation` ne signale rien | Sans contrat, la règle ne fait rien. Sinon, vérifiez `source-roots` : les noms de modules doivent être ceux de vos imports. |
+| `layer-violation` ne signale rien | Sans contrat, la règle ne fait rien. Sinon, lisez stderr : un motif qui ne vise aucun module y est signalé. Les motifs de `forbidden` ne sont pas vérifiés : relisez-les (section 7.4). |
+| ``warning: Contract `…` (layer-violation): `…` matches no module under source-roots …`` | La racine ne donne pas les noms de vos imports, ou le motif contient une faute. Le tableau de la section 7.4 montre quelle racine choisir. |
 | `invalid-syntax [FUR000]` sur un fichier | Il ne se parse pas en Python 3.14 : seule la longueur y est vérifiée. |
 | `Failed to read file` | Le chemin n'existe pas ou n'est pas lisible. |
 | `Failed to decode file` | Enregistrez le fichier en UTF-8, ou ajoutez une ligne `# -*- coding: ... -*-`. |

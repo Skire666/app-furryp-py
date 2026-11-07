@@ -14,7 +14,7 @@ from furryp.cli.parser import PROG, build_parser, split_rule_lists
 from furryp.cli.rule import run_rule
 from furryp.config.loader import Configuration, load_configuration
 from furryp.config.options import file_filter
-from furryp.config.selection import CliSelection
+from furryp.config.selection import CliSelection, active_rules
 from furryp.core.discovery import DiscoveryResult, discover_files
 from furryp.core.errors import FileFailure, FurrypError, OptionConflictError
 from furryp.core.paths import display_path
@@ -30,6 +30,7 @@ from furryp.report.files import summarize_path
 from furryp.report.model import Clock, Timing, build_report
 from furryp.report.render import render_report, write_report
 from furryp.rules import ALL_RULES
+from furryp.rules.contracts import LAYER_VIOLATION_CODE, MissingModule, missing_modules
 
 
 class ExitCode(IntEnum):
@@ -166,6 +167,21 @@ def warn_discovery(discovery: DiscoveryResult, cwd: Path) -> None:
         print(NO_FILES_WARNING, file=sys.stderr)
 
 
+def warn_contracts(configuration: Configuration, registry: Registry) -> tuple[MissingModule, ...]:
+    """Print a warning per contract pattern that names no module of the project (SPEC FUR402); return them.
+
+    Only if the rule is selected. The exit code does not depend on them, as for the discovery warnings, and the HTML
+    report shows the same ones.
+    """
+    settings = configuration.settings
+    if LAYER_VIOLATION_CODE not in active_rules(settings, registry):
+        return ()
+    missing = missing_modules(configuration.project_root, settings.rules)
+    for item in missing:
+        _print_warning(item.message)
+    return missing
+
+
 def lint_files(linter: Linter, paths: Sequence[Path], cwd: Path, args: argparse.Namespace) -> int:
     """Check the files and print the diagnostics or the statistics."""
     reports, failures = for_each_file(paths, cwd, linter.check_path)
@@ -236,6 +252,7 @@ def local_now() -> datetime:
 
 def report_files(
     configuration: Configuration,
+    missing: tuple[MissingModule, ...],
     clock: Clock,
     linter: Linter,
     paths: Sequence[Path],
@@ -245,13 +262,14 @@ def report_files(
     """``--report-html``: write the report; nothing on stdout (SPEC §5.6).
 
     The exit code is the one of ``check``: the whole selection counts, the files left out of the aggregates included.
+    ``missing`` holds the contract patterns already reported on stderr, which the report shows again.
     """
     started = clock()
     action = partial(summarize_path, linter, cwd)
     results, failures = for_each_file(paths, cwd, action)
     timing = Timing(started, clock())
     registry = linter.registry
-    model = build_report(configuration, registry, results, failures, cwd, timing)
+    model = build_report(configuration, registry, results, failures, cwd, timing, missing)
     write_report(args.report_html, render_report(model))
     return compute_exit_code(model.total_violations, len(failures), args.exit_zero)
 
@@ -259,10 +277,10 @@ def report_files(
 type Mode = Callable[[Linter, Sequence[Path], Path, argparse.Namespace], int]
 
 
-def _mode(args: argparse.Namespace, configuration: Configuration) -> Mode:
+def _mode(args: argparse.Namespace, configuration: Configuration, missing: tuple[MissingModule, ...]) -> Mode:
     """Return the function of the requested mode (``--fix --diff`` is ``--diff``)."""
     if args.report_html is not None:
-        return partial(report_files, configuration, local_now)
+        return partial(report_files, configuration, missing, local_now)
     if args.add_foqa:
         return add_foqa_files
     if args.diff:
@@ -284,6 +302,7 @@ def run_check(args: argparse.Namespace, cwd: Path) -> int:
     paths = args.paths or DEFAULT_PATHS
     discovery = discover_files(paths, cwd, root, file_filter(settings))
     warn_discovery(discovery, cwd)
+    missing = warn_contracts(configuration, registry)
     linter = Linter(registry, settings, root, cwd, _print_warning)
-    mode = _mode(args, configuration)
+    mode = _mode(args, configuration, missing)
     return mode(linter, discovery.files + discovery.missing, cwd, args)

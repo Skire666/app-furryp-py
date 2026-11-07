@@ -17,6 +17,7 @@ from furryp.metrics.file_metrics import FunctionMetrics
 from furryp.metrics.halstead import Halstead
 from furryp.report.files import AnalysisError, FailedFile, FileSummary
 from furryp.report.model import ReportModel, Timing, build_report
+from furryp.rules.contracts import MissingModule
 from tests.support import make_settings, real_registry
 
 ROOT = Path("/project")
@@ -100,10 +101,12 @@ def model_of(
     config_file: Path | None = None,
     timing: Timing = TIMING,
     root: Path = ROOT,
+    missing: Sequence[MissingModule] = (),
 ) -> ReportModel:
     """Return the report of ``results`` with a ``furryp.json``-like ``data``."""
     configuration = Configuration(root, config_file, make_settings(data))
-    return build_report(configuration, real_registry(), results, failures, root, timing)
+    registry = real_registry()
+    return build_report(configuration, registry, results, failures, root, timing, missing)
 
 
 class _TableReader(HTMLParser):

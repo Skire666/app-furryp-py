@@ -17,6 +17,7 @@ from furryp.core.errors import ReportWriteError
 from furryp.report.categories import Category, RuleRow, Share, Value
 from furryp.report.files import AnalysisError
 from furryp.report.model import Header, ReportModel, Summary
+from furryp.rules.contracts import MissingModule
 
 TEMPLATE_PACKAGE = "furryp.report"
 TEMPLATE_DIRECTORY = "templates"
@@ -84,7 +85,7 @@ def _lines(fragments: Iterable[Html]) -> Html:
     return Html(LINE.join(fragment.text for fragment in fragments))
 
 
-def _values_of(item: Header | Summary | AnalysisError | RuleRow) -> dict[str, Value]:
+def _values_of(item: Header | Summary | AnalysisError | RuleRow | MissingModule) -> dict[str, Value]:
     """Return the fields of a value object, by name."""
     return {field.name: getattr(item, field.name) for field in fields(item)}
 
@@ -191,6 +192,14 @@ def _banner(errors: tuple[AnalysisError, ...]) -> Html:
     return fill("banner", {"count": len({error.path for error in errors})})
 
 
+def _contract_banner(missing: tuple[MissingModule, ...]) -> Html:
+    """Return the warning of the contract patterns that name no module, the same as on stderr (SPEC FUR402)."""
+    if not missing:
+        return Html("")
+    rows = _lines(fill("contract_banner_row", _values_of(item)) for item in missing)
+    return fill("contract_banner", {"count": len(missing), "rows": rows})
+
+
 def _config_file(header: Header) -> Filler:
     """Return the configuration file, or the fragment that says there is none."""
     return header.config_file or fill("no_config_file", {})
@@ -205,6 +214,7 @@ def render_report(model: ReportModel) -> str:
             "config_file": _config_file(model.header),
             "css": Html(read_template(STYLE_SHEET)),
             "banner": _banner(model.errors),
+            "contract_banner": _contract_banner(model.missing_modules),
             "summary": _render_summary(model),
             "categories": _lines(map(_render_category, model.categories)),
             "errors": _render_errors(model.errors),
