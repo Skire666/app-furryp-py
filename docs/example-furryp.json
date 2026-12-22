@@ -1,5 +1,5 @@
 {
-  "include": ["__src__/**/*.py"],
+  "include": ["concentrator/**/*.py"],
   "select": ["FUR"],
   "rules": {
     "unused-foqa": {},
@@ -22,56 +22,164 @@
       "contracts": [
         {
           "type": "forbidden",
-          "name": "view-imports",
-          "source": ["__src__.views"],
-          "forbidden": ["presenters", "services", "repositories", "models"]
+          "name": "domain-is-pure",
+          "source": ["concentrator.domain"],
+          "forbidden": [
+            "concentrator.application",
+            "concentrator.infrastructure",
+            "concentrator.presentation",
+            "concentrator.ui",
+            "concentrator.bootstrap",
+            "PySide6",
+            "shiboken6",
+            "pydantic",
+            "pydantic_core",
+            "tomllib"
+          ]
         },
         {
           "type": "forbidden",
-          "name": "view-model-imports",
-          "source": ["__src__.view_models"],
-          "forbidden": ["views", "presenters", "services", "repositories", "models"]
+          "name": "domain-common-is-feature-free",
+          "source": ["concentrator.domain.common"],
+          "forbidden": [
+            "concentrator.domain.timer",
+            "concentrator.domain.todo",
+            "concentrator.domain.focus",
+            "concentrator.domain.settings"
+          ]
         },
         {
           "type": "forbidden",
-          "name": "presenter-imports",
-          "source": ["__src__.presenters"],
-          "forbidden": ["views", "repositories", "tkinter"]
+          "name": "domain-timer-is-independent",
+          "source": ["concentrator.domain.timer"],
+          "forbidden": ["concentrator.domain.todo", "concentrator.domain.focus"]
         },
         {
           "type": "forbidden",
-          "name": "service-imports",
-          "source": ["__src__.services"],
-          "forbidden": ["views", "view_models", "presenters", "tkinter"]
+          "name": "domain-todo-is-independent",
+          "source": ["concentrator.domain.todo"],
+          "forbidden": ["concentrator.domain.timer", "concentrator.domain.focus"]
         },
         {
           "type": "forbidden",
-          "name": "repository-imports",
-          "source": ["__src__.repositories"],
-          "forbidden": ["views", "view_models", "presenters", "services", "tkinter"]
+          "name": "application-boundaries",
+          "source": ["concentrator.application"],
+          "forbidden": [
+            "concentrator.infrastructure",
+            "concentrator.presentation",
+            "concentrator.ui",
+            "concentrator.bootstrap",
+            "PySide6",
+            "shiboken6",
+            "pydantic",
+            "pydantic_core",
+            "tomllib"
+          ]
         },
         {
           "type": "forbidden",
-          "name": "model-imports",
-          "source": ["__src__.models"],
-          "forbidden": ["views", "view_models", "presenters", "services", "repositories", "tkinter"]
+          "name": "presentation-is-qt-free",
+          "source": ["concentrator.presentation"],
+          "forbidden": [
+            "concentrator.infrastructure",
+            "concentrator.ui",
+            "concentrator.bootstrap",
+            "PySide6",
+            "shiboken6",
+            "pydantic",
+            "pydantic_core",
+            "tomllib"
+          ]
         },
         {
           "type": "forbidden",
-          "name": "interface-imports",
-          "source": ["__src__.interfaces"],
-          "forbidden": ["views", "view_models", "presenters", "services", "repositories"]
+          "name": "infrastructure-boundaries",
+          "source": ["concentrator.infrastructure"],
+          "forbidden": ["concentrator.presentation", "concentrator.ui", "concentrator.bootstrap"]
         },
         {
           "type": "forbidden",
-          "name": "shared-imports",
-          "source": ["__src__.shared"],
-          "forbidden": ["views", "view_models", "presenters", "services", "repositories", "models"]
+          "name": "infrastructure-qt-only-in-qt-adapters",
+          "source": [
+            "concentrator.infrastructure.persistence",
+            "concentrator.infrastructure.config",
+            "concentrator.infrastructure.i18n",
+            "concentrator.infrastructure.logging",
+            "concentrator.infrastructure.system"
+          ],
+          "forbidden": ["PySide6", "shiboken6"]
+        },
+        {
+          "type": "forbidden",
+          "name": "tomllib-only-in-persistence",
+          "source": [
+            "concentrator.infrastructure.config",
+            "concentrator.infrastructure.i18n",
+            "concentrator.infrastructure.logging",
+            "concentrator.infrastructure.system",
+            "concentrator.infrastructure.qt"
+          ],
+          "forbidden": ["tomllib"]
+        },
+        {
+          "type": "forbidden",
+          "name": "pydantic-only-in-persistence-and-config",
+          "source": [
+            "concentrator.infrastructure.i18n",
+            "concentrator.infrastructure.logging",
+            "concentrator.infrastructure.system",
+            "concentrator.infrastructure.qt"
+          ],
+          "forbidden": ["pydantic", "pydantic_core"]
+        },
+        {
+          "type": "forbidden",
+          "name": "ui-talks-to-presentation-only",
+          "source": ["concentrator.ui"],
+          "forbidden": [
+            "concentrator.domain",
+            "concentrator.application",
+            "concentrator.infrastructure",
+            "concentrator.bootstrap",
+            "pydantic",
+            "pydantic_core",
+            "tomllib"
+          ]
+        },
+        {
+          "type": "forbidden",
+          "name": "ui-widgets-are-leaves",
+          "source": ["concentrator.ui.widgets"],
+          "forbidden": ["concentrator.ui.panels", "concentrator.ui.windows"]
+        },
+        {
+          "type": "forbidden",
+          "name": "ui-panels-below-windows",
+          "source": ["concentrator.ui.panels"],
+          "forbidden": ["concentrator.ui.windows"]
+        },
+        {
+          "type": "forbidden",
+          "name": "ui-support-is-generic",
+          "source": ["concentrator.ui.support"],
+          "forbidden": ["concentrator.ui.panels", "concentrator.ui.windows", "concentrator.ui.widgets"]
+        },
+        {
+          "type": "forbidden",
+          "name": "nothing-imports-bootstrap",
+          "source": [
+            "concentrator.domain",
+            "concentrator.application",
+            "concentrator.infrastructure",
+            "concentrator.presentation",
+            "concentrator.ui"
+          ],
+          "forbidden": ["concentrator.bootstrap"]
         }
       ]
     }
   },
   "report": {
-    "title": "aspirabot - audit"
+    "title": "concentrator_report"
   }
 }
